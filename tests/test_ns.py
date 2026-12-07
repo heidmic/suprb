@@ -137,3 +137,66 @@ class TestNoveltySearch(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestMinimalCriteria(unittest.TestCase):
+    """Threshold of minimal criteria novelty search: min(percentile, minimum)."""
+
+    def setUp(self):
+        from sklearn.linear_model import Ridge
+        from suprb.rule import Rule
+
+        random_state = check_random_state(0)
+        self.X = random_state.uniform(-1, 1, size=(300, 1))
+        self.y = np.sin(3 * self.X[:, 0])
+        self.rules = []
+        for i in range(12):
+            rule = Rule(
+                match=OrderedBound(np.array([[-1.0, -1.0 + 0.01 * (i * i + 1)]])),
+                input_space=np.array([[-1.0, 1.0]]),
+                model=Ridge(alpha=0.01),
+                fitness=lambda r: 0.0,
+            )
+            self.rules.append(rule.fit(self.X, self.y))
+        self.counts = np.array([np.count_nonzero(r.match_set_) for r in self.rules])
+        self.p25 = np.percentile(self.counts, 25)
+        # the data makes both bounds matter
+        self.assertTrue(self.counts.min() < 5 < self.p25 < 15)
+
+    def kept(self, mc):
+        return [i for i, r in enumerate(self.rules) if any(r is k for k in mc.filter_rules(self.rules))]
+
+    def test_defaults(self):
+        mc = MinimalCriteria()
+        self.assertEqual(mc.get_params(), dict(min_examples_matched="auto", max_filtered_percentile=25))
+        default = ns.NoveltySearch().novelty_calculation.novelty_search_type
+        self.assertIsInstance(default, MinimalCriteria)
+        self.assertEqual(default.min_examples_matched, "auto")
+
+    def test_auto_minimum_is_number_of_model_parameters(self):
+        mc = MinimalCriteria()
+        self.assertEqual(mc.minimum(self.rules[0]), 2)  # one feature + intercept
+        self.assertEqual(self.kept(mc), [i for i, c in enumerate(self.counts) if c >= 2])
+
+    def test_fixed_minimum_below_percentile(self):
+        self.assertEqual(self.kept(MinimalCriteria(5)), [i for i, c in enumerate(self.counts) if c >= 5])
+
+    def test_percentile_caps_minimum(self):
+        kept = self.kept(MinimalCriteria(1000))
+        self.assertEqual(kept, [i for i, c in enumerate(self.counts) if c >= self.p25])
+        self.assertGreaterEqual(len(kept), 9)  # at most ~25 % filtered
+        self.assertEqual(len(self.kept(MinimalCriteria(1000, max_filtered_percentile=0))), 12)
+        self.assertEqual(len(self.kept(MinimalCriteria(0))), 12)
+
+    def test_validation(self):
+        for bad in (
+            MinimalCriteria(-1),
+            MinimalCriteria("all"),
+            MinimalCriteria(1.5),
+            MinimalCriteria(True),
+            MinimalCriteria("auto", 101),
+            MinimalCriteria("auto", -1),
+        ):
+            with self.assertRaises(ValueError):
+                bad.filter_rules(self.rules)
+        self.assertEqual(MinimalCriteria().filter_rules([]), [])

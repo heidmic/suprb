@@ -31,9 +31,15 @@ class ES1xLambda(ParallelSingleRuleDiscovery):
         ',' replaces the elitist in every generation.
         '+' may keep the elitist.
         '&' is a hybrid approach that essentially performs ',' but with elitists being archived and
-            it ends the optimization process, if no improvement is found in delay generations.
+            it ends the optimization process, if no improvement is found in delay generations:
+            the run stops as soon as the oldest of the last `delay` elitists is at least as fit as all
+            of its `delay` successors (the newer elitists and the child just selected) and returns
+            that oldest elitist. Without an early stop within `n_iter` iterations, the fittest
+            elitist of the run is returned instead of the last one. In both cases the result is the
+            fittest elitist the run produced.
     delay: int
         Only relevant if operator is '&'. Controls the number of elitists which need to be worse before stopping.
+        The newest child counts as one of them.
     origin_generation: RuleOriginGeneration
         The selection process which decides on the next initial points.
     init: RuleInit
@@ -97,6 +103,8 @@ class ES1xLambda(ParallelSingleRuleDiscovery):
     ) -> Optional[Rule]:
 
         elitist = initial_rule
+        # '&': fittest elitist so far (ties: the earliest), returned if the run does not stop early
+        best_elitist = initial_rule
 
         elitists = deque(maxlen=self.delay)
 
@@ -112,26 +120,34 @@ class ES1xLambda(ParallelSingleRuleDiscovery):
             # Filter children that do not match any data samples
             valid_children = list(filter(lambda rule: rule.is_fitted_ and rule.experience_ > 0, children))
 
+            # Different operators for replacement
+            # 'selection' returns a list of rules. Either unordered or
+            # descending, we thus take the first element for our new parent.
+            # Without any valid child the elitist is kept; for '&' it then counts as this
+            # generation's child, so that the stopping test below runs in every generation.
             if valid_children:
                 children = valid_children
+                if self.operator == "+":
+                    children.append(elitist)
+                elitist = self.selection(children, random_state=random_state)[0]
             else:
                 warnings.warn(
                     "No valid children were generated during this iteration.",
                     UserWarning,
                 )
-                continue
 
-            # Different operators for replacement
-            # 'selection' returns a list of rules. Either unordered or
-            # descending, we thus take the first element for our new parent
-            if self.operator == "+":
-                children.append(elitist)
-                elitist = self.selection(children, random_state=random_state)[0]
-            elif self.operator in (",", "&"):
-                elitist = self.selection(children, random_state=random_state)[0]
             if self.operator == "&":
-                if len(elitists) == self.delay and all([e.fitness_ <= elitists[0].fitness_ for e in elitists]):
-                    elitist = elitists[0]
-                    break
+                if elitist.fitness_ > best_elitist.fitness_:
+                    best_elitist = elitist
+                # Stop if the oldest elitist is at least as fit as all of its `delay` successors:
+                # the newer elitists in the window and the newest child (the next elitist).
+                # Since this test runs in every generation, every earlier elitist was the oldest
+                # once and was beaten by a successor, so the returned elitist is the fittest of the run.
+                if (
+                    len(elitists) == self.delay
+                    and elitist.fitness_ <= elitists[0].fitness_
+                    and all(e.fitness_ <= elitists[0].fitness_ for e in list(elitists)[1:])
+                ):
+                    return elitists[0]
 
-        return elitist
+        return best_elitist if self.operator == "&" else elitist
