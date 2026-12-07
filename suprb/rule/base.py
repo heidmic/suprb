@@ -91,6 +91,20 @@ class Rule(SolutionBase):
     def volume_(self):
         return self.match.volume_
 
+    @property
+    def n_model_params(self) -> int:
+        """Number of parameters of the rule's local model (coefficients plus intercept, at least 1).
+        Uses the actual number of params rather than just the input
+        dimensions by using the fitted ``coef_`` of the local model; before
+        fitting (or for models without `coef_``) the number of input features
+        is used instead.
+        """
+        coef = getattr(self.model, "coef_", None)
+        n = int(np.size(coef)) if coef is not None else int(np.shape(self.input_space)[0])
+        if getattr(self.model, "fit_intercept", True):
+            n += 1
+        return max(n, 1)
+
     def predict(self, X: np.ndarray):
         return self.model.predict(X)
 

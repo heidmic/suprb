@@ -8,6 +8,7 @@ from suprb.rule.initialization import HalfnormInit
 from suprb.utils import check_random_state
 from ..crossover import RuleCrossover, UniformCrossover
 from .novelty_calculation import NoveltyCalculation
+from .novelty_search_type import MinimalCriteria
 from suprb.optimizer.rule.mutation import Normal, RuleMutation
 from suprb.optimizer.rule.selection import RuleSelection, Random
 from .. import RuleAcceptance, RuleConstraint
@@ -52,6 +53,8 @@ class NoveltySearch(RuleDiscovery):
     constraint: RuleConstraint
     novelty_calculation: NoveltyCalculation
         Class to calculate the novelty score based on NoveltySearchType, Archive and k_neigbor
+        Default: minimal criteria novelty search (MinimalCriteria with the "auto" minimum).
+        For plain novelty search use NoveltyCalculation(novelty_search_type=NoveltySearchType()).
     """
 
     def __init__(
@@ -71,7 +74,7 @@ class NoveltySearch(RuleDiscovery):
         selection: RuleSelection = Random(),
         acceptance: RuleAcceptance = Variance(),
         constraint: RuleConstraint = CombinedConstraint(MinRange(), Clip()),
-        novelty_calculation: NoveltyCalculation = NoveltyCalculation(),
+        novelty_calculation: NoveltyCalculation = NoveltyCalculation(novelty_search_type=MinimalCriteria()),
     ):
         super().__init__(
             n_iter=n_iter,

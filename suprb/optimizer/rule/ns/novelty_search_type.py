@@ -14,23 +14,56 @@ class NoveltySearchType(BaseComponent):
 
 
 class MinimalCriteria(NoveltySearchType):
-    """Minimal Criteria Novelty Search, where a rule needs to be matched by a minimum amount of examples to be considered as matched"""
+    """Minimal Criteria Novelty Search (MCNS), the default of NoveltySearch.
 
-    def __init__(self, min_examples_matched: int = 15):
+    A rule takes part in the novelty calculation and selection only if it matches at least
+    ``min(P, minimum)`` training examples:
+
+    - ``minimum`` is the absolute minimum. An int sets it directly. With ``"auto"`` (default) it
+      is the number of parameters of the rule's local model (for Ridge: number of features + 1
+      for the intercept). With fewer matched examples than parameters the local model is
+      underdetermined and fits its own match set (almost) perfectly, so its error is overly
+      optimistic. If a fixed value is preferred, 15 is a good catch-all.
+    - ``P`` is the ``max_filtered_percentile``-th percentile of the match counts of the current
+      population. It lowers the requirement when many rules are small, so that at most about
+      ``max_filtered_percentile`` % of the population is filtered out (and it never becomes empty).
+
+    Parameters
+    ----------
+    min_examples_matched: int >= 0 or "auto", default="auto"
+        The absolute minimum of matched examples.
+    max_filtered_percentile: float in [0, 100], default=25
+        Upper bound (in percent) for the share of the population that is filtered out.
+    """
+
+    def __init__(self, min_examples_matched: int | str = "auto", max_filtered_percentile: float = 25):
         self.min_examples_matched = min_examples_matched
+        self.max_filtered_percentile = max_filtered_percentile
+
+    def _validate(self):
+        m = self.min_examples_matched
+        if isinstance(m, str):
+            if m != "auto":
+                raise ValueError(f"min_examples_matched must be an int >= 0 or 'auto', got {m!r}")
+        elif isinstance(m, bool) or not isinstance(m, (int, np.integer)) or m < 0:
+            raise ValueError(f"min_examples_matched must be an int >= 0 or 'auto', got {m!r}")
+        if not 0 <= self.max_filtered_percentile <= 100:
+            raise ValueError(f"max_filtered_percentile must be in [0, 100], got {self.max_filtered_percentile!r}")
+
+    def minimum(self, rule: Rule) -> int:
+        """The absolute minimum of matched examples for this rule."""
+        self._validate()
+        if self.min_examples_matched == "auto":
+            return rule.n_model_params
+        return int(self.min_examples_matched)
 
     def filter_rules(self, rules: list[Rule]) -> list[Rule]:
-        # calculate the 25th percentile value and if it's lower than MNCS_threshold_matched use it instead to filter
-        # a maximum of 25% of the population (to prevent empty populations)
-        maximum_threshold = min(
-            np.percentile(
-                [np.count_nonzero(rule.match_set_) for rule in rules],
-                self.min_examples_matched,
-            ),
-            25,
-        )
-
-        return [rule for rule in rules if np.count_nonzero(rule.match_set_) >= maximum_threshold]
+        self._validate()
+        if not rules:
+            return []
+        counts = [np.count_nonzero(rule.match_set_) for rule in rules]
+        cap = np.percentile(counts, self.max_filtered_percentile)
+        return [rule for rule, count in zip(rules, counts) if count >= min(cap, self.minimum(rule))]
 
 
 class LocalCompetition(NoveltySearchType):
