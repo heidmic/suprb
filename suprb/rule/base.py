@@ -100,8 +100,7 @@ class Rule(SolutionBase):
         is used instead.
         """
         coef = getattr(self.model, "coef_", None)
-        n = int(np.size(coef)) if coef is not None else int(
-            np.shape(self.input_space)[0])
+        n = int(np.size(coef)) if coef is not None else int(np.shape(self.input_space)[0])
         if getattr(self.model, "fit_intercept", True):
             n += 1
         return max(n, 1)
