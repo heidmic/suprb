@@ -1,6 +1,8 @@
-[![DOI](https://zenodo.org/badge/303331999.svg)](https://zenodo.org/badge/latestdoi/303331999)
+[![DOI](https://zenodo.org/badge/github/303331999.svg)](https://doi.org/10.5281/zenodo.6460701)
 
 # SupRB
+
+A much faster version that is fully compatible with the SupRB defaults is available at [https://github.com/heidmic/suprb_plusplus](https://github.com/heidmic/suprb_plusplus). It has additional featuers such as classification but lacks some of the optimizer choices. The old repo will be bugfixed and maintained for the foreseeable future but all development will be on SupRB++. 
 
 ## What is SupRB?
 
